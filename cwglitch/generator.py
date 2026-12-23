@@ -2,18 +2,22 @@
 
 import functools
 import math
+from typing import Any
 
-import lal
-import lalpulsar as lp
+import lal as _lal
+import lalpulsar as _lalpulsar
 import numpy as np
 
 from cwglitch.params import Signal
 from cwglitch.waveform import PhysicalGlitch, Waveform
 
+lal: Any = _lal
+lalpulsar: Any = _lalpulsar
+
 
 @functools.cache
-def _ephemerides() -> lp.EphemerisData:
-    return lp.InitBarycenter("earth00-40-DE405.dat.gz", "sun00-40-DE405.dat.gz")
+def _ephemerides() -> Any:
+    return lalpulsar.InitBarycenter("earth00-40-DE405.dat.gz", "sun00-40-DE405.dat.gz")
 
 
 def frequency_band(
@@ -72,7 +76,7 @@ class SFTGenerator:
         amp.data = lal.CreateREAL4VectorSequence(n, 2)
         amp.data.data = np.column_stack([ap, ax]).astype(np.float32)
 
-        self._source = lp.PulsarCoherentGW()
+        self._source = lalpulsar.PulsarCoherentGW()
         self._source.position.system = lal.COORDINATESYSTEM_EQUATORIAL
         self._source.position.longitude = sig.alpha
         self._source.position.latitude = sig.delta
@@ -80,8 +84,8 @@ class SFTGenerator:
         self._source.phi = phi
         self._source.a = amp
 
-        _, site_index = lp.FindCWDetector(ifo, True)
-        self._detector = lp.PulsarDetectorResponse()
+        _, site_index = lalpulsar.FindCWDetector(ifo, True)
+        self._detector = lalpulsar.PulsarDetectorResponse()
         self._detector.site = lal.CachedDetectors[site_index]
         self._detector.ephemerides = _ephemerides()
 
@@ -94,26 +98,24 @@ class SFTGenerator:
         self._window_type = window_type
         self._window_param = window_param
 
-    def sft(self, timestamp: float, sqrtSX: float, seed: int) -> lal.COMPLEX8FrequencySeries:
+    def sft(self, timestamp: float, sqrtSX: float, seed: int) -> Any:
         """One SFT starting at GPS time timestamp, with Gaussian noise of amplitude sqrtSX if > 0."""
         self._h4.epoch = timestamp
         self._h8.epoch = timestamp
-        lp.PulsarSimulateCoherentGW(self._h4, self._source, self._detector)
+        lalpulsar.PulsarSimulateCoherentGW(self._h4, self._source, self._detector)
         if sqrtSX > 0:
-            lp.AddGaussianNoise(self._h4, math.sqrt(0.5 * self._fs) * sqrtSX, seed)
+            lalpulsar.AddGaussianNoise(self._h4, math.sqrt(0.5 * self._fs) * sqrtSX, seed)
         self._h8.data.data = self._h4.data.data
-        one_sft = lp.MakeTimestamps(timestamp, self._Tsft, self._Tsft, 0)
-        return lp.MakeSFTsFromREAL8TimeSeries(self._h8, one_sft, self._window_type, self._window_param).data[0]
+        one_sft = lalpulsar.MakeTimestamps(timestamp, self._Tsft, self._Tsft, 0)
+        return lalpulsar.MakeSFTsFromREAL8TimeSeries(self._h8, one_sft, self._window_type, self._window_param).data[0]
 
-    def sft_vector(
-        self, timestamps: np.ndarray, sqrtSX: float, rng: np.random.Generator
-    ) -> lp.COMPLEX8FrequencySeriesVector:
+    def sft_vector(self, timestamps: np.ndarray, sqrtSX: float, rng: np.random.Generator) -> Any:
         """SFTVector with one SFT per start time in timestamps."""
-        vec: lp.COMPLEX8FrequencySeriesVector | None = None
+        vec = None
         for i, timestamp in enumerate(timestamps):
             s = self.sft(float(timestamp), sqrtSX, int(rng.integers(1, 2**31 - 1)))
             if vec is None:
-                vec = lp.CreateSFTVector(len(timestamps), s.data.length)
+                vec = lalpulsar.CreateSFTVector(len(timestamps), s.data.length)
             dst = vec.data[i]
             dst.name = s.name
             dst.epoch = s.epoch

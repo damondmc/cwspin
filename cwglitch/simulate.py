@@ -1,27 +1,21 @@
 import multiprocessing as mp
 import time
 from pathlib import Path
+from typing import Any
 
-import lalpulsar as lp
+import lalpulsar as _lalpulsar
 import numpy as np
 from pydantic import TypeAdapter
 from tqdm import tqdm
 
-from cwglitch.config import Config
+from cwglitch.config import Config, real_sft_catalog
 from cwglitch.generator import SFTGenerator, frequency_band
 from cwglitch.params import Signal, read_params
 from cwglitch.waveform import signal_waveform
 
+lalpulsar: Any = _lalpulsar
+
 TimestampsByIfo = dict[str, np.ndarray]  # IFO -> SFT start times, GPS seconds
-
-
-def _real_sft_catalog(sft_glob: str, ifo: str) -> lp.SFTCatalog:
-    constraints = lp.SFTConstraints()
-    constraints.detector = ifo
-    catalog = lp.SFTdataFind(sft_glob, constraints)
-    if catalog.length == 0:
-        raise ValueError(f"No {ifo} SFTs match {sft_glob}.")
-    return catalog
 
 
 def load_timestamps(cfg: Config) -> TimestampsByIfo:
@@ -35,16 +29,13 @@ def load_timestamps(cfg: Config) -> TimestampsByIfo:
         return {ifo: np.array(stamps[ifo]) for ifo in obs.ifos}
 
     for ifo in obs.ifos:
-        catalog = _real_sft_catalog(obs.noise.sft_glob, ifo)
-        tsft = 1.0 / catalog.data[0].header.deltaF
-        if tsft != obs.Tsft:
-            raise ValueError(f"{ifo} SFTs have Tsft={tsft} s but config says {obs.Tsft} s.")
+        catalog = real_sft_catalog(obs.noise.sft_glob, ifo)
         timestamps_by_ifo[ifo] = np.array([float(catalog.data[k].header.epoch) for k in range(catalog.length)])
     return timestamps_by_ifo
 
 
-def _sft_spec(path: Path, cfg: Config, sig: Signal) -> lp.SFTFilenameSpec:
-    spec = lp.SFTFilenameSpec()
+def _sft_spec(path: Path, cfg: Config, sig: Signal) -> Any:
+    spec = lalpulsar.SFTFilenameSpec()
     spec.path = str(path)
     spec.window_type = cfg.observation.window_type
     spec.window_param = cfg.observation.window_param
@@ -89,11 +80,11 @@ def simulate_signal(sig: Signal, ifo: str, cfg: Config, timestamps_by_ifo: Times
     sqrtSX = obs.noise.sqrtSX if obs.noise.kind == "gaussian" else 0.0
     rng = np.random.default_rng([cfg.seed, sig.idx, obs.ifos.index(ifo)])
     sim_sfts = generator.sft_vector(timestamps, sqrtSX, rng)
-    lp.SFTVectorResizeBand(sim_sfts, fmin, fband)
+    lalpulsar.SFTVectorResizeBand(sim_sfts, fmin, fband)
     print(f"{tag} generated in {time.time() - t0:.1f}s, merging", flush=True)
 
     if obs.noise.kind == "real":
-        catalog = _real_sft_catalog(obs.noise.sft_glob, ifo)
+        catalog = real_sft_catalog(obs.noise.sft_glob, ifo)
         header = catalog.data[0].header
         data_fmin = header.f0
         data_fmax = header.f0 + catalog.data[0].numBins * header.deltaF
@@ -101,13 +92,13 @@ def simulate_signal(sig: Signal, ifo: str, cfg: Config, timestamps_by_ifo: Times
             raise ValueError(
                 f"Signal {sig.idx} needs band [{fmin}, {fmax}] Hz but {ifo} SFTs cover [{data_fmin}, {data_fmax}] Hz."
             )
-        data_sfts = lp.LoadSFTs(catalog, fmin, fmax)
-        lp.SFTVectorResizeBand(data_sfts, fmin, fband)
-        lp.SFTVectorAdd(data_sfts, sim_sfts)
+        data_sfts = lalpulsar.LoadSFTs(catalog, fmin, fmax)
+        lalpulsar.SFTVectorResizeBand(data_sfts, fmin, fband)
+        lalpulsar.SFTVectorAdd(data_sfts, sim_sfts)
     else:
         data_sfts = sim_sfts
 
-    lp.WriteSFTVector2StandardFile(data_sfts, _sft_spec(out_dir, cfg, sig), "simCW", True)
+    lalpulsar.WriteSFTVector2StandardFile(data_sfts, _sft_spec(out_dir, cfg, sig), "simCW", True)
     print(f"{tag} done", flush=True)
 
 

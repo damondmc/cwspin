@@ -19,11 +19,14 @@ The persistent amplitude h0 is constant. Each glitch adds the transient-mountain
 import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from typing import Any
 
-import lal
+import lal as _lal
 import numpy as np
 
 from cwglitch.params import Glitch, Signal
+
+lal: Any = _lal
 
 Waveform = Callable[[np.ndarray], tuple[np.ndarray, np.ndarray, np.ndarray]]
 

@@ -39,10 +39,10 @@ observation:
     kind: gaussian
     sqrtSX: 1.0e-22
     timestamps: /scratch/kriles_root/kriles0/damoncht/cwglitch/data/real_data/o4a_timestamps.json
-  # or inject into real SFTs (timestamps and IFO selection come from the SFT headers):
+  # or inject into real SFTs (timestamps from their headers; Tsft and window are checked against them):
   # noise:
   #   kind: real
-  #   sft_glob: /path/to/data_sfdb/O4aFromSFDBifo*Tcoh1024Fmin203.0Fmax212.0.sft
+  #   sft_glob: /path/to/*.sft
   dt_wf: 5.0
-  window_type: tukey
+  window_type: tukey   # for real data: the data's window
   window_param: 0.001

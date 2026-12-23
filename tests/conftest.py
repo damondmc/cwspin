@@ -4,7 +4,8 @@ from typing import Any
 import numpy as np
 import pytest
 
-from cwglitch import Config, Glitch, Signal
+from cwglitch import Config, Glitch, SFTGenerator, Signal, frequency_band, signal_waveform
+from cwglitch.waveform import Waveform
 
 TREF = 1372426000.0
 TSFT = 1800.0
@@ -83,3 +84,15 @@ def signal() -> Signal:
 @pytest.fixture
 def timestamps() -> np.ndarray:
     return TREF + TSFT * np.arange(6) * 1.5  # gappy
+
+
+def make_generator(
+    signal: Signal, timestamps: np.ndarray, ifo: str = "H1"
+) -> tuple[SFTGenerator, float, float, Waveform]:
+    tobs = timestamps[-1] - timestamps[0]
+    waveform, glitches = signal_waveform(signal, H0, DISTANCE_KPC, MOMENT_OF_INERTIA, timestamps[0], tobs, TREF)
+    fmin, fmax = frequency_band(signal, glitches, timestamps[0], timestamps[-1] + TSFT, TREF)
+    generator = SFTGenerator(
+        signal, waveform, ifo, TREF, timestamps[0], timestamps[-1] + TSFT, 5.0, TSFT, fmin, fmax, "tukey", 0.001
+    )
+    return generator, fmin, fmax, waveform

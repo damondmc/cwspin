@@ -8,6 +8,6 @@ out/
 __pycache__
 .venv/
 *.egg-info/
-.gitignore
 results*
 *ipynb
+.DS_Store

@@ -21,14 +21,14 @@ $$
 $$
 
 The glitch model: each glitch at
-$t_\mathrm{g}$ contributes only for $t > t_\mathrm{g}$ and changes the frequency and spin-down to
+$t_\mathrm{g}$ contributes only for $t > t_\mathrm{g}$ and adds to the frequency and spin-down
 
 $$
-f(t) = f_0 + (1-Q)\,\Delta\nu + Q\,\Delta\nu\, e^{-(t - t_\mathrm{g})/\tau}, \qquad
-\dot f(t) = f_1 + \Delta\dot\nu - \frac{Q\,\Delta\nu}{\tau}\, e^{-(t - t_\mathrm{g})/\tau}
+\delta f(t) = (1-Q)\,\Delta\nu + Q\,\Delta\nu\, e^{-(t - t_\mathrm{g})/\tau} + \Delta\dot\nu\,(t - t_\mathrm{g}), \qquad
+\delta\dot f(t) = \Delta\dot\nu - \frac{Q\,\Delta\nu}{\tau}\, e^{-(t - t_\mathrm{g})/\tau}
 $$
 
-where
+on top of the spin-down evolution $f_0 + f_1 \Delta t + \tfrac{1}{2} f_2 \Delta t^2 + \dots$ and its derivative, where
 
 | Symbol | Meaning |
 |---|---|

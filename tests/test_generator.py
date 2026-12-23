@@ -1,23 +1,15 @@
 import math
+from typing import Any
 
 import numpy as np
 import pytest
-from lalpulsar import simulateCW
+from lalpulsar import simulateCW as _simulateCW
 
-from cwglitch import SFTGenerator, Signal, frequency_band, signal_waveform
-from cwglitch.waveform import Waveform
+from cwglitch import Signal, frequency_band, signal_waveform
 
-from .conftest import DISTANCE_KPC, H0, MOMENT_OF_INERTIA, TREF, TSFT
+from .conftest import DISTANCE_KPC, H0, MOMENT_OF_INERTIA, TREF, TSFT, make_generator
 
-
-def _generator(signal: Signal, timestamps: np.ndarray) -> tuple[SFTGenerator, float, float, Waveform]:
-    tobs = timestamps[-1] - timestamps[0]
-    waveform, glitches = signal_waveform(signal, H0, DISTANCE_KPC, MOMENT_OF_INERTIA, timestamps[0], tobs, TREF)
-    fmin, fmax = frequency_band(signal, glitches, timestamps[0], timestamps[-1] + TSFT, TREF)
-    generator = SFTGenerator(
-        signal, waveform, "H1", TREF, timestamps[0], timestamps[-1] + TSFT, 5.0, TSFT, fmin, fmax, "tukey", 0.001
-    )
-    return generator, fmin, fmax, waveform
+simulateCW: Any = _simulateCW
 
 
 def test_frequency_band_contains_signal_even_with_tref_outside_data(signal: Signal) -> None:
@@ -33,7 +25,7 @@ def test_frequency_band_contains_signal_even_with_tref_outside_data(signal: Sign
 
 
 def test_sft_headers(signal: Signal, timestamps: np.ndarray) -> None:
-    generator, fmin, fmax, _ = _generator(signal, timestamps)
+    generator, fmin, fmax, _ = make_generator(signal, timestamps)
     sfts = generator.sft_vector(timestamps, 0.0, np.random.default_rng(0))
     assert sfts.length == len(timestamps)
     for k, timestamp in enumerate(timestamps):
@@ -46,7 +38,7 @@ def test_sft_headers(signal: Signal, timestamps: np.ndarray) -> None:
 
 
 def test_signal_peaks_at_expected_frequency(signal: Signal, timestamps: np.ndarray) -> None:
-    generator, _, _, _ = _generator(signal, timestamps)
+    generator, _, _, _ = make_generator(signal, timestamps)
     sfts = generator.sft_vector(timestamps, 0.0, np.random.default_rng(0))
     for k, timestamp in enumerate(timestamps):
         sft = sfts.data[k]
@@ -56,7 +48,7 @@ def test_signal_peaks_at_expected_frequency(signal: Signal, timestamps: np.ndarr
 
 
 def test_noise_level(signal: Signal, timestamps: np.ndarray) -> None:
-    generator, _, _, _ = _generator(signal, timestamps)
+    generator, _, _, _ = make_generator(signal, timestamps)
     sqrt_sx = 1e-22
     sfts = generator.sft_vector(timestamps, sqrt_sx, np.random.default_rng(0))
     bins = np.concatenate([np.array(sfts.data[k].data.data)[200:-200] for k in range(sfts.length)])
@@ -64,7 +56,7 @@ def test_noise_level(signal: Signal, timestamps: np.ndarray) -> None:
 
 
 def test_noise_is_reproducible(signal: Signal, timestamps: np.ndarray) -> None:
-    generator, _, _, _ = _generator(signal, timestamps)
+    generator, _, _, _ = make_generator(signal, timestamps)
     first = generator.sft_vector(timestamps, 1e-22, np.random.default_rng(7))
     same_seed = generator.sft_vector(timestamps, 1e-22, np.random.default_rng(7))
     other_seed = generator.sft_vector(timestamps, 1e-22, np.random.default_rng(8))
@@ -72,10 +64,14 @@ def test_noise_is_reproducible(signal: Signal, timestamps: np.ndarray) -> None:
     assert not np.array_equal(first.data[0].data.data, other_seed.data[0].data.data)
 
 
-def test_matches_cwsimulator(signal: Signal) -> None:
-    """Same bins as lalpulsar's reference implementation (which samples at 2*fmax and reloads ephemerides)."""
-    timestamps = np.array([TREF + 20 * TSFT, TREF + 40 * TSFT])
-    generator, fmin, fmax, waveform = _generator(signal, timestamps)
+@pytest.mark.parametrize("ifo", ["H1", "L1"])
+def test_matches_cwsimulator(signal: Signal, ifo: str) -> None:
+    """Same bins as lalpulsar's reference implementation (which samples at 2*fmax and reloads ephemerides).
+
+    The middle SFT straddles the glitch, the last one is during the transient recovery.
+    """
+    timestamps = TREF + TSFT * np.array([0.0, 49.0, 99.0])  # glitch at 49.5 Tsft, inside the 2nd SFT
+    generator, fmin, fmax, waveform = make_generator(signal, timestamps, ifo)
     sfts = generator.sft_vector(timestamps, 0.0, np.random.default_rng(0))
 
     def scalar_waveform(dt: float) -> tuple[float, float, float]:
@@ -93,7 +89,7 @@ def test_matches_cwsimulator(signal: Signal) -> None:
             signal.psi,
             signal.alpha,
             signal.delta,
-            "H1",
+            ifo,
         )
         reference = next(simulator.get_sfts(fmax=fmax, fmin=fmin, Tsft=TSFT, window="tukey", window_param=0.001))[0]
         reference_bins = np.array(reference.data.data)

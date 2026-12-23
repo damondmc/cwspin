@@ -1,7 +1,8 @@
 import json
 from pathlib import Path
+from typing import Any
 
-import lalpulsar as lp
+import lalpulsar as _lalpulsar
 import numpy as np
 import pytest
 
@@ -9,6 +10,8 @@ from cwglitch import Config, sample_signals, write_params
 from cwglitch.simulate import load_timestamps, run_simulation
 
 from .conftest import TREF, TSFT
+
+lalpulsar: Any = _lalpulsar
 
 
 def test_timestamps_required_per_ifo(config: Config, tmp_path: Path) -> None:
@@ -30,7 +33,7 @@ def test_run_simulation_writes_one_merged_file_per_ifo(config: Config, tmp_path:
     for signal in signals:
         sft_dir = config.sft_dir(signal.idx)
         assert [f.name[:5] for f in sorted(sft_dir.glob("*.sft"))] == ["H-4_H", "L-3_L"]
-        sfts = lp.LoadSFTs(lp.SFTdataFind(str(sft_dir / "H-*.sft"), None), -1, -1)
+        sfts = lalpulsar.LoadSFTs(lalpulsar.SFTdataFind(str(sft_dir / "H-*.sft"), None), -1, -1)
         assert sfts.length == 4
         assert [float(sfts.data[k].epoch) for k in range(4)] == list(h1_timestamps)
         first = sfts.data[0]

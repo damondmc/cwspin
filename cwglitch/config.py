@@ -1,9 +1,13 @@
 import re
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
+import lalpulsar as _lalpulsar
+import numpy as np
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+lalpulsar: Any = _lalpulsar
 
 
 class Strict(BaseModel):
@@ -64,8 +68,40 @@ class ObservationConfig(Strict):
     Tsft: float = Field(gt=0)
     noise: GaussianNoise | RealData = Field(discriminator="kind")
     dt_wf: float = Field(gt=0)
-    window_type: str
+    window_type: str  # for real data: the data's window
     window_param: float
+
+    @model_validator(mode="after")
+    def _check_real_data(self) -> "ObservationConfig":
+        if self.noise.kind == "real":
+            for ifo in self.ifos:
+                check_real_sfts(self.noise.sft_glob, ifo, self)
+        return self
+
+
+def real_sft_catalog(sft_glob: str, ifo: str) -> Any:
+    constraints = lalpulsar.SFTConstraints()
+    constraints.detector = ifo
+    catalog = lalpulsar.SFTdataFind(sft_glob, constraints)
+    if catalog.length == 0:
+        raise ValueError(f"No {ifo} SFTs match {sft_glob}.")
+    return catalog
+
+
+def check_real_sfts(sft_glob: str, ifo: str, obs: ObservationConfig) -> None:
+    """Tsft and window must be the data's: LAL normalises SFTs by the window RMS, so a signal injected with another
+    window than the data's is mis-calibrated (by up to ~20%)."""
+    catalog = real_sft_catalog(sft_glob, ifo)
+    tsft = 1.0 / catalog.data[0].header.deltaF
+    if tsft != obs.Tsft:
+        raise ValueError(f"{ifo} SFTs have Tsft={tsft} s but config says {obs.Tsft} s.")
+    windows = {(d.window_type, d.window_param) for d in catalog.data}
+    # the header stores window_param to 1/5000
+    if any(t != obs.window_type or not np.isclose(p, obs.window_param, rtol=0, atol=2e-4) for t, p in windows):
+        raise ValueError(
+            f"{ifo} SFTs have windows {sorted(windows)} but config says {obs.window_type}({obs.window_param}). "
+            "Record the window of SFTs without one (e.g. from SFDB) with scripts/set_sft_window.py."
+        )
 
 
 class OutputConfig(Strict):
