@@ -8,8 +8,10 @@ import lal as _lal
 import lalpulsar as _lalpulsar
 import numpy as np
 
-from cwglitch.params import Signal
-from cwglitch.waveform import PhysicalGlitch, Waveform
+from cwspin.glitch import PhysicalGlitch
+from cwspin.params import Signal
+from cwspin.wandering import FrequencyWalk
+from cwspin.waveform import Waveform
 
 lal: Any = _lal
 lalpulsar: Any = _lalpulsar
@@ -21,12 +23,17 @@ def _ephemerides() -> Any:
 
 
 def frequency_band(
-    sig: Signal, glitches: list[PhysicalGlitch], tstart: float, tend: float, tref: float
+    sig: Signal,
+    glitches: list[PhysicalGlitch],
+    walk: FrequencyWalk | None,
+    tstart: float,
+    tend: float,
+    tref: float,
 ) -> tuple[float, float]:
     """Integer-Hz band [fmin, fmax] containing the signal between tstart and tend.
 
     Covers the spin-down drift from tref to the farther end of the data (tref need not lie inside the data),
-    the glitch jumps, the Doppler shift and a small buffer.
+    the glitch jumps, the range of the walk, the Doppler shift and a small buffer.
     """
     span = max(abs(tstart - tref), abs(tend - tref))
     df_spindown = (
@@ -40,7 +47,8 @@ def frequency_band(
         for glitch in glitches
     )
     df = df_spindown + df_glitch + 1.05e-4 * sig.f0 + 0.01
-    return float(math.floor(sig.f0 - df)), float(math.ceil(sig.f0 + df))
+    walk_min, walk_max = (0.0, 0.0) if walk is None else (walk.df.min(), walk.df.max())
+    return float(math.floor(sig.f0 + walk_min - df)), float(math.ceil(sig.f0 + walk_max + df))
 
 
 class SFTGenerator:
@@ -100,6 +108,9 @@ class SFTGenerator:
 
     def sft(self, timestamp: float, sqrtSX: float, seed: int) -> Any:
         """One SFT starting at GPS time timestamp, with Gaussian noise of amplitude sqrtSX if > 0."""
+        # LAL's heterodyne phase is only right for whole seconds
+        if timestamp % 1:
+            raise ValueError(f"SFT start time {timestamp} is not a whole GPS second.")
         self._h4.epoch = timestamp
         self._h8.epoch = timestamp
         lalpulsar.PulsarSimulateCoherentGW(self._h4, self._source, self._detector)

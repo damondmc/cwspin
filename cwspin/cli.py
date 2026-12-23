@@ -2,8 +2,8 @@ import argparse
 
 import numpy as np
 
-from cwglitch.config import load_config
-from cwglitch.params import sample_signals, write_params
+from cwspin.config import load_config
+from cwspin.params import sample_signals, write_params
 
 
 def gen_params(config_path: str) -> None:
@@ -15,16 +15,16 @@ def gen_params(config_path: str) -> None:
 
 
 def simulate(config_path: str) -> None:
-    from cwglitch.simulate import run_simulation
+    from cwspin.simulate import run_simulation
 
     run_simulation(load_config(config_path))
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="cwglitch", description="Simulate continuous-wave signals with glitches.")
+    parser = argparse.ArgumentParser(prog="cwspin", description="Simulate continuous waves that glitch and wander.")
     sub = parser.add_subparsers(dest="command", required=True)
     for name, help_ in (
-        ("gen-params", "Sample signal and glitch parameters to JSON"),
+        ("gen-params", "Sample signal, glitch and wandering parameters to JSON"),
         ("simulate", "Generate SFTs for the signals in the JSON"),
         ("run", "gen-params followed by simulate"),
     ):

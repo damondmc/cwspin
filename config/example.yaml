@@ -7,7 +7,7 @@ n_cpu: 8
 
 source:
   n_signals: 16
-  h0: 1.0e-25                # persistent strain
+  h0: [1.0e-25, 1.0e-25]     # persistent strain, log-uniform
   distance_kpc: 3.4          # Cas A; with moment_of_inertia sets each glitch's transient strain (Yim & Jones 2020)
   moment_of_inertia: 1.0e38  # kg m^2
   freq: [100.0, 100.0]
@@ -22,13 +22,19 @@ source:
   delta: 1.0264611004281807
 
 glitch:
-  n_per_signal: 1
+  n_per_signal: 1           # 0 for none
   tglitch: [0.0, 1.0]       # fraction of the observation span
   dnu_nu: [1.0e-6, 1.0e-6]
   dnu1_nu1: [1.0e-3, 1.0e-3]
   healing_factor: [0.7, 0.7]
   tau: [864000, 864000]     # seconds
   evenly_spaced_tglitch: false # true for easy analysis
+
+wandering:
+  gamma: [1.0e-16, 1.0e-16]  # mean reversion rate, 1/s
+  sigma: [1.0e-9, 1.0e-9]    # noise strength, Hz s^-1/2, log-uniform; [0, 0] for none
+                             # searches use (4 Tcoh^3)^-1/2 (Melatos et al. 2021): 1.8e-9 for Tcoh = 5 d
+  t_step: 3600               # time step the walk is drawn at, seconds
 
 observation:
   ifos: [H1, L1]
@@ -37,7 +43,7 @@ observation:
   # Gaussian noise; one SFT per start time in the JSON file {"H1": [GPS times], "L1": [...]}:
   noise:
     kind: gaussian
-    sqrtSX: 1.0e-22
+    sqrtSX: 1.0e-24
     timestamps: /scratch/kriles_root/kriles0/damoncht/cwglitch/data/real_data/o4a_timestamps.json
   # or inject into real SFTs (timestamps from their headers; Tsft and window are checked against them):
   # noise:

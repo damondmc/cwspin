@@ -1,4 +1,4 @@
-# Plotting style for the examples (same as jpec): plt.style.use("examples/cwglitch.mplstyle")
+# Plotting style for the examples (same as jpec): plt.style.use("examples/cwspin.mplstyle")
 
 text.usetex: True
 text.latex.preamble: \usepackage{amsmath}

@@ -3,9 +3,9 @@ requires = ["setuptools>=64"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "cwglitch"
+name = "cwspin"
 version = "0.1.0"
-description = "Simulate continuous gravitational-wave signals with pulsar glitches using LALSuite"
+description = "Simulate continuous gravitational-wave signals with glitches and spin wandering using LALSuite"
 requires-python = ">=3.10"
 dependencies = [
     "numpy",
@@ -17,10 +17,10 @@ dependencies = [
 ]
 
 [project.scripts]
-cwglitch = "cwglitch.cli:main"
+cwspin = "cwspin.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["cwglitch*"]
+include = ["cwspin*"]
 
 [dependency-groups]
 dev = [

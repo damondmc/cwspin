@@ -5,9 +5,9 @@ import numpy as np
 import pytest
 from lalpulsar import simulateCW as _simulateCW
 
-from cwglitch import Signal, frequency_band, signal_waveform
+from cwspin import FrequencyWalk, Signal, frequency_band, signal_waveform
 
-from .conftest import DISTANCE_KPC, H0, MOMENT_OF_INERTIA, TREF, TSFT, make_generator
+from .conftest import DISTANCE_KPC, MOMENT_OF_INERTIA, TREF, TSFT, make_generator
 
 simulateCW: Any = _simulateCW
 
@@ -15,13 +15,25 @@ simulateCW: Any = _simulateCW
 def test_frequency_band_contains_signal_even_with_tref_outside_data(signal: Signal) -> None:
     year = 365.25 * 86400.0
     tstart, tend = TREF + year, TREF + 1.5 * year  # data starts a year after tref
-    _, glitches = signal_waveform(signal, H0, DISTANCE_KPC, MOMENT_OF_INERTIA, tstart, tend - tstart, TREF)
-    fmin, fmax = frequency_band(signal, glitches, tstart, tend, TREF)
+    _, glitches, walk = signal_waveform(signal, DISTANCE_KPC, MOMENT_OF_INERTIA, tstart, tend - tstart, TREF)
+    fmin, fmax = frequency_band(signal, glitches, walk, tstart, tend, TREF)
     assert fmin == math.floor(fmin) and fmax == math.ceil(fmax)
     doppler = 1e-4 * signal.f0
     for t in (tstart, tend):
         observed = signal.f0 + signal.f1dot * (t - TREF)  # drifted by |f1dot| * 1.5 yr = 0.5 Hz at the end
         assert fmin < observed - doppler and observed + doppler < fmax
+
+
+def test_frequency_band_contains_the_walk(signal: Signal) -> None:
+    signal.glitches = []
+    walk = FrequencyWalk(times=np.array([0.0, 1.0]), df=np.array([-2.0, 3.0]))
+    assert frequency_band(signal, [], walk, TREF, TREF + TSFT, TREF) == (97.0, 104.0)
+
+
+def test_fractional_start_time_rejected(signal: Signal, timestamps: np.ndarray) -> None:
+    generator, _, _, _ = make_generator(signal, timestamps)
+    with pytest.raises(ValueError, match="whole GPS second"):
+        generator.sft_vector(timestamps + 0.25, 0.0, np.random.default_rng(0))
 
 
 def test_sft_headers(signal: Signal, timestamps: np.ndarray) -> None:

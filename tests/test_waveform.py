@@ -3,8 +3,8 @@ import math
 import numpy as np
 import pytest
 
-from cwglitch import Glitch, Signal, physical_glitch, signal_waveform
-from cwglitch.waveform import Waveform
+from cwspin import Glitch, Signal, physical_glitch, signal_waveform
+from cwspin.waveform import Waveform
 
 from .conftest import DISTANCE_KPC, H0, MOMENT_OF_INERTIA
 
@@ -21,7 +21,7 @@ def mean_frequency(waveform: Waveform, t: float, half_window: float = 50.0) -> f
 
 
 def test_frequency_jumps_by_dnu_at_glitch(signal: Signal) -> None:
-    waveform, glitches = signal_waveform(signal, H0, DISTANCE_KPC, MOMENT_OF_INERTIA, 0.0, TOBS, 0.0)
+    waveform, glitches, _ = signal_waveform(signal, DISTANCE_KPC, MOMENT_OF_INERTIA, 0.0, TOBS, 0.0)
     glitch = glitches[0]
     assert glitch.t == pytest.approx(0.5 * TOBS)
     dnu = signal.glitches[0].dnu_nu * signal.f0
@@ -31,7 +31,7 @@ def test_frequency_jumps_by_dnu_at_glitch(signal: Signal) -> None:
 
 
 def test_only_permanent_part_remains_long_after(signal: Signal) -> None:
-    waveform, glitches = signal_waveform(signal, H0, DISTANCE_KPC, MOMENT_OF_INERTIA, 0.0, TOBS, 0.0)
+    waveform, glitches, _ = signal_waveform(signal, DISTANCE_KPC, MOMENT_OF_INERTIA, 0.0, TOBS, 0.0)
     glitch = glitches[0]
     t = glitch.t + 50 * glitch.tau
     secular = signal.f0 + signal.f1dot * t
@@ -41,7 +41,7 @@ def test_only_permanent_part_remains_long_after(signal: Signal) -> None:
 
 
 def test_amplitude_follows_yim_jones(signal: Signal) -> None:
-    waveform, glitches = signal_waveform(signal, H0, DISTANCE_KPC, MOMENT_OF_INERTIA, 0.0, TOBS, 0.0)
+    waveform, glitches, _ = signal_waveform(signal, DISTANCE_KPC, MOMENT_OF_INERTIA, 0.0, TOBS, 0.0)
     glitch = glitches[0]
     _, aplus, _ = waveform(np.array([glitch.t - 1.0, glitch.t + 1e-3, glitch.t + 2 * glitch.tau]))
     amplitude = aplus / ((1 + signal.cosi**2) / 2)
@@ -68,6 +68,7 @@ def test_multiple_glitches_apply_only_after_their_epochs() -> None:
     ]
     signal = Signal(
         idx=0,
+        h0=H0,
         f0=100.0,
         f1dot=-1e-8,
         f2dot=1e-20,
@@ -78,7 +79,7 @@ def test_multiple_glitches_apply_only_after_their_epochs() -> None:
         delta=0.0,
         glitches=glitch_params,
     )
-    waveform, glitches = signal_waveform(signal, H0, DISTANCE_KPC, MOMENT_OF_INERTIA, -1e6, TOBS, 0.0)
+    waveform, glitches, _ = signal_waveform(signal, DISTANCE_KPC, MOMENT_OF_INERTIA, -1e6, TOBS, 0.0)
     dt = np.sort(np.random.default_rng(1).uniform(-1e6, 3e6, 20000))  # starts well before the first glitch
     phase = waveform(dt)[0]
     expected = 2 * math.pi * (signal.f0 * dt + signal.f1dot * dt**2 / 2 + signal.f2dot * dt**3 / 6)
@@ -88,3 +89,15 @@ def test_multiple_glitches_apply_only_after_their_epochs() -> None:
         recovery = glitch.df_transient * glitch.tau * (1 - np.exp(-d / glitch.tau))
         expected += 2 * math.pi * on * (glitch.df_permanent * d + recovery + glitch.df1dot_permanent * d**2 / 2)
     assert np.allclose(phase, expected, rtol=0, atol=1e-6)
+
+
+def test_spin_down_terms_and_polarizations(signal: Signal) -> None:
+    signal.glitches = []
+    signal.f2dot, signal.f3dot, signal.f4dot = 1e-14, 1e-20, 1e-26
+    dt = np.array([-1e6, 2e6])
+    phase, a_plus, a_cross = signal_waveform(signal, DISTANCE_KPC, MOMENT_OF_INERTIA, -1e6, TOBS, 0.0)[0](dt)
+    terms = (signal.f0, signal.f1dot, signal.f2dot, signal.f3dot, signal.f4dot)
+    cycles = sum(f * dt ** (k + 1) / math.factorial(k + 1) for k, f in enumerate(terms))
+    assert np.allclose(phase, 2 * math.pi * cycles, rtol=0, atol=1e-5)
+    assert np.allclose(a_plus, H0 * (1 + signal.cosi**2) / 2, atol=0)
+    assert np.allclose(a_cross, H0 * signal.cosi, atol=0)

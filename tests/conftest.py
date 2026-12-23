@@ -4,8 +4,8 @@ from typing import Any
 import numpy as np
 import pytest
 
-from cwglitch import Config, Glitch, SFTGenerator, Signal, frequency_band, signal_waveform
-from cwglitch.waveform import Waveform
+from cwspin import Config, Glitch, SFTGenerator, Signal, frequency_band, signal_waveform
+from cwspin.waveform import Waveform
 
 TREF = 1372426000.0
 TSFT = 1800.0
@@ -22,7 +22,7 @@ def config_dict(tmp_path: Path) -> dict[str, Any]:
         "n_cpu": 1,
         "source": {
             "n_signals": 3,
-            "h0": H0,
+            "h0": [H0, H0],
             "distance_kpc": DISTANCE_KPC,
             "moment_of_inertia": MOMENT_OF_INERTIA,
             "freq": [100.0, 100.0],
@@ -45,6 +45,7 @@ def config_dict(tmp_path: Path) -> dict[str, Any]:
             "tau": [864000.0, 864000.0],
             "evenly_spaced_tglitch": False,
         },
+        "wandering": {"gamma": [1e-16, 1e-7], "sigma": [1e-10, 1e-9], "t_step": 3600.0},
         "observation": {
             "ifos": ["H1", "L1"],
             "tref": TREF,
@@ -70,6 +71,7 @@ def config(config_dict: dict[str, Any]) -> Config:
 def signal() -> Signal:
     return Signal(
         idx=0,
+        h0=H0,
         f0=100.0,
         f1dot=-1.06e-8,
         phi0=0.3,
@@ -90,8 +92,8 @@ def make_generator(
     signal: Signal, timestamps: np.ndarray, ifo: str = "H1"
 ) -> tuple[SFTGenerator, float, float, Waveform]:
     tobs = timestamps[-1] - timestamps[0]
-    waveform, glitches = signal_waveform(signal, H0, DISTANCE_KPC, MOMENT_OF_INERTIA, timestamps[0], tobs, TREF)
-    fmin, fmax = frequency_band(signal, glitches, timestamps[0], timestamps[-1] + TSFT, TREF)
+    waveform, glitches, walk = signal_waveform(signal, DISTANCE_KPC, MOMENT_OF_INERTIA, timestamps[0], tobs, TREF)
+    fmin, fmax = frequency_band(signal, glitches, walk, timestamps[0], timestamps[-1] + TSFT, TREF)
     generator = SFTGenerator(
         signal, waveform, ifo, TREF, timestamps[0], timestamps[-1] + TSFT, 5.0, TSFT, fmin, fmax, "tukey", 0.001
     )

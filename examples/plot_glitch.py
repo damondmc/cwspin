@@ -9,13 +9,14 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-from cwglitch import Glitch, SFTGenerator, Signal, frequency_band, signal_waveform
+from cwspin import Glitch, SFTGenerator, Signal, frequency_band, signal_waveform
 
 DIR = Path(__file__).resolve().parent
-plt.style.use(DIR / "cwglitch.mplstyle")
+plt.style.use(DIR / "cwspin.mplstyle")
 
 sig = Signal(
     idx=0,
+    h0=1e-25,
     f0=100.0,
     f1dot=-1.06e-8,
     phi0=0.0,
@@ -25,15 +26,15 @@ sig = Signal(
     delta=1.026,
     glitches=[Glitch(tglitch=0.5, dnu_nu=1e-6, dnu1_nu1=1e-3, healing_factor=0.7, tau=86400.0)],
 )
-h0, distance_kpc, moment_of_inertia = 1e-25, 3.4, 1e38
+distance_kpc, moment_of_inertia = 3.4, 1e38
 
 tref = 1372426000.0
 Tsft = 1800.0
 timestamps = tref + Tsft * np.arange(480)
 Tobs = timestamps[-1] - timestamps[0]
 
-wf, glitches = signal_waveform(sig, h0, distance_kpc, moment_of_inertia, timestamps[0], Tobs, tref)
-fmin, fmax = frequency_band(sig, glitches, timestamps[0], timestamps[-1] + Tsft, tref)
+wf, glitches, walk = signal_waveform(sig, distance_kpc, moment_of_inertia, timestamps[0], Tobs, tref)
+fmin, fmax = frequency_band(sig, glitches, walk, timestamps[0], timestamps[-1] + Tsft, tref)
 generator = SFTGenerator(
     sig, wf, "H1", tref, timestamps[0], timestamps[-1] + Tsft, 5.0, Tsft, fmin, fmax, "tukey", 0.001
 )
@@ -54,7 +55,7 @@ def mean_frequency(waveform, t, half_window=60.0):
 
 # Same source with no glitch, to isolate what the glitch adds
 no_glitch = sig.model_copy(update={"glitches": []})
-wf_no_glitch, _ = signal_waveform(no_glitch, h0, distance_kpc, moment_of_inertia, timestamps[0], Tobs, tref)
+wf_no_glitch, _, _ = signal_waveform(no_glitch, distance_kpc, moment_of_inertia, timestamps[0], Tobs, tref)
 freq = mean_frequency(wf, dt)
 freq_glitch = freq - mean_frequency(wf_no_glitch, dt)
 
@@ -99,6 +100,6 @@ for ax in (ax_strain, ax_freq, ax_freq_glitch):
     ax.legend(loc="upper right")
 
 fig.tight_layout()
-out = DIR / "signal.png"
+out = DIR / "glitch.png"
 fig.savefig(out)
 print(f"wrote {out}")

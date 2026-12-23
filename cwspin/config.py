@@ -1,13 +1,22 @@
 import re
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 import lalpulsar as _lalpulsar
 import numpy as np
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 lalpulsar: Any = _lalpulsar
+
+
+def _check_order(value: tuple[float, float]) -> tuple[float, float]:
+    if not value[0] <= value[1]:
+        raise ValueError("range must satisfy lo <= hi.")
+    return value
+
+
+Range = Annotated[tuple[float, float], AfterValidator(_check_order)]
 
 
 class Strict(BaseModel):
@@ -16,28 +25,36 @@ class Strict(BaseModel):
 
 class SourceConfig(Strict):
     n_signals: int = Field(gt=0)
-    h0: float = Field(gt=0)
+    h0: Range  # persistent strain, drawn log-uniformly
     distance_kpc: float = Field(gt=0)
     moment_of_inertia: float = Field(gt=0)  # kg m^2
-    freq: tuple[float, float]
-    f1dot: tuple[float, float]
-    f2dot: tuple[float, float]
-    f3dot: tuple[float, float]
-    f4dot: tuple[float, float]
-    phi0: tuple[float, float]
-    psi: tuple[float, float]
-    cosi: tuple[float, float]
+    freq: Range
+    f1dot: Range
+    f2dot: Range
+    f3dot: Range
+    f4dot: Range
+    phi0: Range
+    psi: Range
+    cosi: Range
     alpha: float
     delta: float
+
+    @model_validator(mode="after")
+    def _check(self) -> "SourceConfig":
+        if self.h0[0] <= 0:
+            raise ValueError("'h0' must be positive.")
+        if self.cosi[0] < -1 or self.cosi[1] > 1:
+            raise ValueError("'cosi' range must be within [-1, 1].")
+        return self
 
 
 class GlitchConfig(Strict):
     n_per_signal: int = Field(ge=0)
     tglitch: tuple[float, float]  # fraction of the observation span
-    dnu_nu: tuple[float, float]
-    dnu1_nu1: tuple[float, float]
+    dnu_nu: Range
+    dnu1_nu1: Range
     healing_factor: tuple[float, float]
-    tau: tuple[float, float]  # seconds
+    tau: Range  # seconds
     evenly_spaced_tglitch: bool
 
     @model_validator(mode="after")
@@ -48,6 +65,22 @@ class GlitchConfig(Strict):
                 raise ValueError(f"'{name}' range must satisfy 0 <= lo <= hi <= 1.")
         if self.tau[0] <= 0:
             raise ValueError("'tau' must be positive.")
+        if self.dnu_nu[0] < 0 and self.healing_factor[1] > 0:
+            raise ValueError("'dnu_nu' must be >= 0 when 'healing_factor' > 0.")
+        return self
+
+
+class WanderingConfig(Strict):
+    gamma: tuple[float, float]  # 1/s
+    sigma: tuple[float, float]  # Hz s^-1/2, drawn log-uniformly
+    t_step: float = Field(gt=0)  # seconds
+
+    @model_validator(mode="after")
+    def _check(self) -> "WanderingConfig":
+        if not 0 < self.gamma[0] <= self.gamma[1]:
+            raise ValueError("'gamma' range must satisfy 0 < lo <= hi.")
+        if self.sigma != (0, 0) and not 0 < self.sigma[0] <= self.sigma[1]:
+            raise ValueError("'sigma' range must satisfy 0 < lo <= hi, or be [0, 0] for no wandering.")
         return self
 
 
@@ -116,6 +149,7 @@ class Config(Strict):
     n_cpu: int = Field(gt=0)
     source: SourceConfig
     glitch: GlitchConfig
+    wandering: WanderingConfig
     observation: ObservationConfig
 
     @model_validator(mode="after")

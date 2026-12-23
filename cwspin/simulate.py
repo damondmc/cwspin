@@ -8,10 +8,10 @@ import numpy as np
 from pydantic import TypeAdapter
 from tqdm import tqdm
 
-from cwglitch.config import Config, real_sft_catalog
-from cwglitch.generator import SFTGenerator, frequency_band
-from cwglitch.params import Signal, read_params
-from cwglitch.waveform import signal_waveform
+from cwspin.config import Config, real_sft_catalog
+from cwspin.generator import SFTGenerator, frequency_band
+from cwspin.params import Signal, read_params
+from cwspin.waveform import signal_waveform
 
 lalpulsar: Any = _lalpulsar
 
@@ -22,15 +22,21 @@ def load_timestamps(cfg: Config) -> TimestampsByIfo:
     obs = cfg.observation
     timestamps_by_ifo: TimestampsByIfo = {}
     if obs.noise.kind == "gaussian":
-        stamps = TypeAdapter(dict[str, list[float]]).validate_json(obs.noise.timestamps.read_bytes())
+        stamps = TypeAdapter(dict[str, list[int]]).validate_json(obs.noise.timestamps.read_bytes())
         missing = [ifo for ifo in obs.ifos if ifo not in stamps]
         if missing:
             raise ValueError(f"{obs.noise.timestamps} has no timestamps for {missing}.")
-        return {ifo: np.array(stamps[ifo]) for ifo in obs.ifos}
+        for ifo in obs.ifos:
+            if not stamps[ifo] or np.any(np.diff(stamps[ifo]) <= 0):
+                raise ValueError(
+                    f"{obs.noise.timestamps}: {ifo} start times must be non-empty and strictly increasing."
+                )
+        return {ifo: np.array(stamps[ifo], dtype=float) for ifo in obs.ifos}
 
     for ifo in obs.ifos:
         catalog = real_sft_catalog(obs.noise.sft_glob, ifo)
-        timestamps_by_ifo[ifo] = np.array([float(catalog.data[k].header.epoch) for k in range(catalog.length)])
+        # SFTs split into several frequency bands have one catalog entry per band
+        timestamps_by_ifo[ifo] = np.unique([float(catalog.data[k].header.epoch) for k in range(catalog.length)])
     return timestamps_by_ifo
 
 
@@ -52,10 +58,10 @@ def simulate_signal(sig: Signal, ifo: str, cfg: Config, timestamps_by_ifo: Times
     timestamps = timestamps_by_ifo[ifo]
 
     src = cfg.source
-    wf, glitches = signal_waveform(sig, src.h0, src.distance_kpc, src.moment_of_inertia, tstart, Tobs, obs.tref)
+    wf, glitches, walk = signal_waveform(sig, src.distance_kpc, src.moment_of_inertia, tstart, Tobs, obs.tref)
 
-    fmin, fmax = frequency_band(sig, glitches, tstart, tend + obs.Tsft, obs.tref)
-    fband = fmax - fmin
+    fmin, fmax = frequency_band(sig, glitches, walk, tstart, tend + obs.Tsft, obs.tref)
+    fband = fmax - fmin - 1.0 / obs.Tsft  # from the first bin to the last, the one below fmax
 
     out_dir = cfg.sft_dir(sig.idx)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -85,9 +91,8 @@ def simulate_signal(sig: Signal, ifo: str, cfg: Config, timestamps_by_ifo: Times
 
     if obs.noise.kind == "real":
         catalog = real_sft_catalog(obs.noise.sft_glob, ifo)
-        header = catalog.data[0].header
-        data_fmin = header.f0
-        data_fmax = header.f0 + catalog.data[0].numBins * header.deltaF
+        data_fmin = min(d.header.f0 for d in catalog.data)
+        data_fmax = max(d.header.f0 + d.numBins * d.header.deltaF for d in catalog.data)
         if fmin < data_fmin or fmax > data_fmax:
             raise ValueError(
                 f"Signal {sig.idx} needs band [{fmin}, {fmax}] Hz but {ifo} SFTs cover [{data_fmin}, {data_fmax}] Hz."
@@ -108,6 +113,9 @@ def _worker(args: tuple[Signal, str, Config, TimestampsByIfo]) -> None:
 
 def run_simulation(cfg: Config) -> None:
     signals = read_params(cfg.params_file)
+    for s in signals:
+        if any(cfg.sft_dir(s.idx).glob("*.sft")):
+            raise FileExistsError(f"{cfg.sft_dir(s.idx)} already has SFTs: remove them or change 'output.dir'.")
     timestamps_by_ifo = load_timestamps(cfg)
     for ifo, timestamps in timestamps_by_ifo.items():
         print(f"{ifo}: {len(timestamps)} SFT start times")
